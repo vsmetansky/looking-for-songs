@@ -6,7 +6,8 @@ Runs as a Cloudflare Worker.
 ## API
 
 ```
-POST /api/look?key=<API_KEY>
+POST /api/look
+Authorization: Bearer <API_KEY>
 {"artist": "Blue Öyster Cult", "name": "Burnin' for You", "platform": "spotify"}
 
 200 {"link": "https://open.spotify.com/track/..."}

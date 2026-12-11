@@ -2,7 +2,7 @@ import { ConfigurationError, UpstreamError } from "./errors";
 import * as spotify from "./spotify";
 
 export interface Env {
-  /** Clients must send this as `?key=` (kept compatible with the old API Gateway). */
+  /** Clients send this as `Authorization: Bearer <API_KEY>`. */
   API_KEY?: string;
   SPOTIFY_CLIENT_ID?: string;
   SPOTIFY_CLIENT_SECRET?: string;
@@ -15,6 +15,7 @@ class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly detail: string,
+    readonly headers: Record<string, string> = {},
   ) {
     super(detail);
   }
@@ -28,7 +29,7 @@ export default {
       if (err instanceof HttpError) {
         return new Response(err.detail, {
           status: err.status,
-          headers: { "Content-Type": "text/plain; charset=utf-8" },
+          headers: { "Content-Type": "text/plain; charset=utf-8", ...err.headers },
         });
       }
       console.error("Unhandled error", err);
@@ -43,20 +44,28 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname !== "/api/look") throw new HttpError(404, "Not Found");
   if (request.method !== "POST") throw new HttpError(405, "Method Not Allowed");
 
-  await authorize(url, env);
+  await authorize(request, env);
   return look(request, env);
 }
 
-async function authorize(url: URL, env: Env): Promise<void> {
+async function authorize(request: Request, env: Env): Promise<void> {
   if (!env.API_KEY) {
     // Fail closed: a deploy without the secret must not become a public proxy.
     console.error("API_KEY is not configured");
     throw new HttpError(503, "Service is not configured");
   }
-  const key = url.searchParams.get("key");
+  const key = bearerToken(request.headers.get("Authorization"));
   if (!key || !(await timingSafeEqual(key, env.API_KEY))) {
-    throw new HttpError(401, "Missing or invalid API key");
+    throw new HttpError(401, "Missing or invalid API key", {
+      "WWW-Authenticate": "Bearer",
+    });
   }
+}
+
+/** Extract the token from an `Authorization: Bearer <token>` header (scheme is case-insensitive). */
+function bearerToken(header: string | null): string | null {
+  const match = header?.match(/^Bearer[ \t]+(\S+)[ \t]*$/i);
+  return match?.[1] ?? null;
 }
 
 async function look(request: Request, env: Env): Promise<Response> {

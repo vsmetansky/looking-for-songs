@@ -8,11 +8,14 @@ const env: Env = {
   SPOTIFY_CLIENT_SECRET: "secret",
 };
 
-function call(body: unknown, { key = "test-key", method = "POST", path = "/api/look" } = {}) {
-  const url = `https://example.com${path}${key ? `?key=${key}` : ""}`;
+function call(
+  body: unknown,
+  { auth = "Bearer test-key" as string | null, method = "POST", path = "/api/look", query = "" } = {},
+) {
   return worker.fetch(
-    new Request(url, {
+    new Request(`https://example.com${path}${query}`, {
       method,
+      headers: auth ? { Authorization: auth } : {},
       body: method === "POST" ? (typeof body === "string" ? body : JSON.stringify(body)) : undefined,
     }),
     env,
@@ -45,11 +48,32 @@ beforeEach(() => resetTokenCache());
 afterEach(() => vi.unstubAllGlobals());
 
 describe("auth and routing", () => {
-  it("rejects a missing key", async () => {
-    expect((await call(song, { key: "" })).status).toBe(401);
+  it("accepts a bearer token, scheme case-insensitive", async () => {
+    mockSpotify(track("https://open.spotify.com/track/1"), track("https://open.spotify.com/track/1"));
+    expect((await call(song)).status).toBe(200);
+    expect((await call(song, { auth: "bearer test-key" })).status).toBe(200);
   });
-  it("rejects a wrong key", async () => {
-    expect((await call(song, { key: "nope" })).status).toBe(401);
+  it.each([
+    ["missing header", null],
+    ["wrong key", "Bearer nope"],
+    ["no scheme", "test-key"],
+    ["wrong scheme", "Basic test-key"],
+    ["empty token", "Bearer "],
+  ])("rejects %s", async (_, auth) => {
+    const res = await call(song, { auth });
+    expect(res.status).toBe(401);
+    expect(res.headers.get("WWW-Authenticate")).toBe("Bearer");
+  });
+  it("ignores the old query param and x-api-key header", async () => {
+    const res = await worker.fetch(
+      new Request("https://example.com/api/look?key=test-key", {
+        method: "POST",
+        headers: { "x-api-key": "test-key" },
+        body: JSON.stringify(song),
+      }),
+      env,
+    );
+    expect(res.status).toBe(401);
   });
   it("404s unknown paths and 405s wrong methods", async () => {
     expect((await call(song, { path: "/health" })).status).toBe(404);
@@ -106,7 +130,11 @@ describe("lookup", () => {
 
   it("503s without Spotify credentials", async () => {
     const res = await worker.fetch(
-      new Request("https://example.com/api/look?key=test-key", { method: "POST", body: JSON.stringify(song) }),
+      new Request("https://example.com/api/look", {
+        method: "POST",
+        headers: { Authorization: "Bearer test-key" },
+        body: JSON.stringify(song),
+      }),
       { API_KEY: "test-key" },
     );
     expect(res.status).toBe(503);

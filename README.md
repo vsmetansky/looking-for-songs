@@ -34,6 +34,6 @@ npx wrangler secret put SPOTIFY_CLIENT_SECRET
 npx wrangler deploy
 ```
 
-Then add the GitHub repository secrets `CLOUDFLARE_API_TOKEN` (template
-"Edit Cloudflare Workers") and `CLOUDFLARE_ACCOUNT_ID`. Every push to `main`
-is then typechecked, tested and deployed.
+Pushes to `main` are deployed by Cloudflare Workers Builds (the repo is
+connected in the Cloudflare dashboard). GitHub Actions only typechecks and
+tests (`.github/workflows/check.yml`).
